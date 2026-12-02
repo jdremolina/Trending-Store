@@ -371,9 +371,9 @@ function withFocus(container,fn){
   fn();
   if(id){const n=document.getElementById(id);if(n){n.focus({preventScroll:true});try{if(ss!=null)n.setSelectionRange(ss,se)}catch(e){}}}
 }
-function toast(msg,kind=''){
+function toast(msg,kind='',ms){
   const t=document.createElement('div');t.className='toast '+kind;t.textContent=msg;$('#toasts').appendChild(t);
-  setTimeout(()=>t.remove(),kind==='bad'?6000:3200);
+  setTimeout(()=>t.remove(),ms||(kind==='bad'?6000:3200));
 }
 function toastAction(msg,label,fn){
   const t=document.createElement('div');t.className='toast good';t.style.pointerEvents='auto';t.style.display='flex';t.style.alignItems='center';t.style.gap='12px';
@@ -499,7 +499,15 @@ async function shareOrSave(blob,filename,text){
 }
 /* Compartir: el teléfono solo deja abrir "Compartir" si se llama justo en el toque, por eso todo se prepara antes */
 function descargarArchivos(files){files.forEach((f,i)=>setTimeout(()=>downloadsImpl.save({filename:f.name,data:f}),i*500))}
-function compartirYa(files,text){
+const ES_MOVIL=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform||''));
+function waLink(tel,text){let d=String(tel||'').replace(/\D/g,'');if(d.length===10&&d.startsWith('3'))d='57'+d;return `https://wa.me/${d}?text=${encodeURIComponent(text||'')}`}
+function compartirYa(files,text,png){
+  if(!ES_MOVIL){
+    // En el computador la ventana "Compartir" de Windows casi nunca muestra WhatsApp: se copia la imagen para pegarla en el chat
+    if(png&&navigator.clipboard&&window.ClipboardItem){
+      navigator.clipboard.write([new ClipboardItem({'image/png':png})]).then(()=>toast('✅ Imagen copiada. Abre el chat en WhatsApp y pégala con Ctrl + V.','good',9000))
+        .catch(e=>{console.error(e);descargarArchivos(files);toast('No se pudo copiar. Se descargó la imagen: en WhatsApp toca el clip 📎 y elígela de Descargas.','bad',9000)});return}
+    descargarArchivos(files);toast(files.length>1?'Fotos descargadas. En WhatsApp toca el clip 📎 y elígelas de Descargas.':'Imagen descargada. En WhatsApp toca el clip 📎 y elígela de Descargas.','good',9000);return}
   try{if(navigator.share&&navigator.canShare&&navigator.canShare({files})){
     navigator.share({files,text}).catch(e=>{if(e&&e.name==='AbortError')return;console.error(e);descargarArchivos(files);toast('No se abrió el menú de compartir. Se descargó la imagen: envíala desde WhatsApp con el clip 📎.','bad')});return}}catch(e){console.error(e)}
   descargarArchivos(files);toast(files.length>1?'Fotos descargadas. En WhatsApp toca el clip 📎 y elígelas de tu galería.':'Imagen descargada. En WhatsApp toca el clip 📎 y elígela de tu galería.','good');
@@ -531,8 +539,9 @@ async function tarjetaPrenda(it,fb){
   x.fillStyle='#D49E2C';x.fillRect(48,1270,W-96,2);
   x.textAlign='left';x.fillStyle='#9C978C';x.font='500 25px "DM Sans", sans-serif';
   x.fillText([cfg('negocio'),cfg('ciudad'),cfg('whatsapp')&&('WhatsApp '+cfg('whatsapp')),cfg('instagram')].filter(Boolean).join('   ·   '),48,1318);
-  return new Promise(ok=>c.toBlob(ok,'image/jpeg',.9));
+  return c;
 }
+const aBlob=(c,type,q)=>new Promise(ok=>c.toBlob(ok,type,q));
 let channel=null;
 async function loadAll(){
   try{
@@ -1229,12 +1238,12 @@ function itemModal(key){
       ${sh.estado==='error'?`<p class="hint bad" style="margin:0">No se pudieron preparar las imágenes.</p><button type="button" class="btn sm" data-sh="retry">Reintentar</button>`:`
       <button type="button" class="btn primary full" data-sh="card" ${sh.estado==='ok'?'':'disabled'}>${sh.estado==='ok'?'📤 Enviar con precio':'Preparando…'}</button>
       ${n?`<button type="button" class="btn full" data-sh="fotos" ${sh.estado==='ok'?'':'disabled'}>📷 Enviar ${n>1?n+' fotos':'foto'} sin precio</button>`:''}
-      <p class="hint" style="margin:0">En el celular se abre Compartir: elige WhatsApp. En el computador se descarga la imagen.</p>`}`}
+      <p class="hint" style="margin:0">${ES_MOVIL?'Se abre Compartir: elige WhatsApp.':'En el computador se <b>copia</b> la imagen: pégala en el chat de WhatsApp con <b>Ctrl + V</b>.'}</p>`}`}
   async function prepShare(){const k=shareKey();if(sh.k===k&&sh.estado!=='error')return;sh={k,estado:'prep'};pintarShare();
     try{const base0=D.byKey.get(key)||it0;const pv=parseNum(st.precio),ov=parseNum(st.oferta);
       const it={...base0,marca:st.marca.trim().toUpperCase(),articulo:st.articulo.trim(),talla:(st.talla.trim()||'ÚNICA').toUpperCase(),precio:pv,oferta:ov>0&&ov<pv?{precio:ov}:null};
       const blobs=[];for(const f of st.fotos)blobs.push(await fotoBlob(f));
-      const card=await tarjetaPrenda(it,blobs[0]||null);if(sh.k!==k)return;
+      const cv=await tarjetaPrenda(it,blobs[0]||null);const card=await aBlob(cv,'image/jpeg',.9);sh.cardPng=await aBlob(cv,'image/png');if(sh.k!==k)return;
       const nombre=norm(`${it.marca} ${it.articulo} ${it.talla}`).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'prenda';
       sh.card=new File([card],`${nombre}-precio.jpg`,{type:'image/jpeg'});
       sh.fotos=blobs.map((b,i)=>new File([b],`${nombre}-${i+1}.${((b.type||'image/jpeg').split('/')[1]||'jpg').replace('jpeg','jpg')}`,{type:b.type||'image/jpeg'}));
@@ -1245,7 +1254,7 @@ function itemModal(key){
   m.body.addEventListener('click',e=>{const b=e.target.closest('[data-sh]');if(!b)return;
     if(b.dataset.sh==='retry'){sh.k='';prepShare();return}
     if(sh.estado!=='ok')return;
-    compartirYa(b.dataset.sh==='card'?[sh.card]:sh.fotos,sh.texto)});
+    if(b.dataset.sh==='card')compartirYa([sh.card],sh.texto,sh.cardPng);else compartirYa(sh.fotos,sh.texto,sh.fotos.length===1&&sh.fotos[0].type==='image/png'?sh.fotos[0]:null)});
   draw();
   m.body.addEventListener('input',e=>{const f=e.target.dataset.f;if(f){st[f]=e.target.value;calc();clearTimeout(shT);shT=setTimeout(prepShare,900)}});
   m.body.addEventListener('change',e=>{if(e.target.id==='im-sec')st.seccion=e.target.value});
@@ -1516,6 +1525,7 @@ function ventaModal(preKeys=[]){
     }
   });
 }
+const waMsg=v=>{const s=saldoVenta(v);return `Hola${v.cliente&&v.cliente.nombre?' '+v.cliente.nombre.split(' ')[0]:''}, te comparto tu factura #${v.factura} de ${cfg('negocio')} por ${cop(v.total)}.${s>0?` Saldo pendiente: ${cop(s)}.`:' ¡Gracias por tu compra!'}`};
 const rebajaItems=v=>sum(v.items||[],i=>i.precioLista>i.precio?(i.precioLista-i.precio)*i.cant:0);
 const ahorroVenta=v=>rebajaItems(v)+(+v.descuento||0);
 function facturaHTML(v){
@@ -1546,8 +1556,10 @@ function ventaDetalle(id,fallback){
     <div class="sheet-f">
       <button class="btn danger" data-a="del">${ic(IC.trash)}Borrar venta</button><span class="grow"></span>
       <button class="btn" data-a="copiar">Copiar texto</button>
-      <button class="btn primary" data-a="img">${ic(IC.dl)}${fx.blob&&fx.k===facKey(v)?'Enviar factura':'Preparando factura…'}</button>
-    </div>`});setTimeout(()=>prepFactura(v),0)};
+      ${!ES_MOVIL||(v.cliente&&v.cliente.tel)?`<a class="btn" href="${esc(waLink(v.cliente&&v.cliente.tel,waMsg(v)))}" target="_blank" rel="noopener">💬 ${v.cliente&&v.cliente.tel?'Abrir chat de '+esc((v.cliente.nombre||'cliente').split(' ')[0]):'Abrir WhatsApp'}</a>`:''}
+      <button class="btn primary" data-a="img">${ic(IC.dl)}${fx.blob&&fx.k===facKey(v)?(ES_MOVIL?'Enviar factura':'📋 Copiar factura'):'Preparando factura…'}</button>
+    </div>
+    ${ES_MOVIL?'':`<p class="hint" style="margin:0;text-align:right">Para enviarla desde el computador: <b>1.</b> Copiar factura → <b>2.</b> ${v.cliente&&v.cliente.tel?'Abrir chat del cliente':'Abrir WhatsApp y busca al cliente'} → <b>3.</b> En el chat pega con <b>Ctrl + V</b> y envía.</p>`}`});setTimeout(()=>prepFactura(v),0)};
   let fx={k:'',blob:null};
   const facKey=v=>JSON.stringify([v.factura,v.fecha,v.total,v.descuento,v.abonos,v.cliente,v.items,cfg('negocio'),cfg('whatsapp'),cfg('instagram'),cfg('ciudad'),cfg('nit')]);
   const facNombre=v=>`factura-${v.factura}-${norm((v.cliente&&v.cliente.nombre)||'cliente').replace(/[^a-z0-9]+/g,'-')}.png`;
@@ -1557,7 +1569,7 @@ function ventaDetalle(id,fallback){
       const canvas=await window.html2canvas(z.firstElementChild,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});z.innerHTML='';
       const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));if(fx.k===k)fx.blob=blob;
     }catch(e){console.error(e)}
-    const b=$('[data-a="img"]',m.body);if(b&&fx.k===k&&fx.blob)b.innerHTML=`${ic(IC.dl)}Enviar factura`}
+    const b=$('[data-a="img"]',m.body);if(b&&fx.k===k&&fx.blob)b.innerHTML=`${ic(IC.dl)}${ES_MOVIL?'Enviar factura':'📋 Copiar factura'}`}
   draw();m.onData=draw;
   m.body.addEventListener('input',e=>{const k=e.target.dataset.ab;if(k)ab[k]=e.target.value});
   m.body.addEventListener('change',e=>{const k=e.target.dataset.ab;if(k)ab[k]=e.target.value});
@@ -1578,7 +1590,7 @@ function ventaDetalle(id,fallback){
       const s=saldoVenta(v);const txt=`*${cfg('negocio')}* · Factura #${v.factura}\n${fmtF(v.fecha)}\nCliente: ${(v.cliente&&v.cliente.nombre)||'Cliente de mostrador'}\n\n${(v.items||[]).map(i=>`${i.cant} × ${i.marca?i.marca+' ':''}${i.desc} (${i.talla}) — ${cop(i.precio*i.cant)}`).join('\n')}\n${v.descuento?`Descuento: −${cop(v.descuento)}\n`:''}*Total: ${cop(v.total)}*\n${s>0?`Abonado: ${cop(abonado(v))}\n*Saldo pendiente: ${cop(s)}*`:'Pagada ✓'}`;
       try{await navigator.clipboard.writeText(txt);toast('Texto copiado. Pégalo en WhatsApp.','good')}catch(err){toast('No se pudo copiar en esta vista.','bad')}
     }
-    if(act==='img'&&fx.blob&&fx.k===facKey(v)){compartirYa([new File([fx.blob],facNombre(v),{type:'image/png'})],`${cfg('negocio')} · Factura #${v.factura}`);return}
+    if(act==='img'&&fx.blob&&fx.k===facKey(v)){compartirYa([new File([fx.blob],facNombre(v),{type:'image/png'})],`${cfg('negocio')} · Factura #${v.factura}`,fx.blob);return}
     if(act==='img'){
       a.disabled=true;a.textContent='Preparando…';
       try{
@@ -1588,8 +1600,7 @@ function ventaDetalle(id,fallback){
         const canvas=await window.html2canvas(z.firstElementChild,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});
         z.innerHTML='';
         const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));
-        const r=await shareOrSave(blob,`factura-${v.factura}-${norm((v.cliente&&v.cliente.nombre)||'cliente').replace(/[^a-z0-9]+/g,'-')}.png`,`${cfg('negocio')} · Factura #${v.factura}`);
-        if(r==='saved')toast('Factura descargada','good');
+        fx={k:facKey(v),blob};compartirYa([new File([blob],facNombre(v),{type:'image/png'})],`${cfg('negocio')} · Factura #${v.factura}`,blob);
       }catch(err){if(!(err&&err.code==='declined'))toast('No se pudo generar la imagen. Usa "Copiar texto".','bad');console.error(err)}
       draw();
     }
