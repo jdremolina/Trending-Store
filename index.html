@@ -223,6 +223,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .photo-box{aspect-ratio:4/5;background:var(--surface-2);border-radius:12px;overflow:hidden;display:grid;place-items:center;border:1px dashed var(--line)}
 .photo-box img{width:100%;height:100%;object-fit:cover}
 .photo-box .ph-mono{width:60px;opacity:.25}
+.share-box{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
 .thumbs{display:flex;gap:6px;flex-wrap:wrap}
 .thumbs button{width:48px;height:58px;border-radius:8px;overflow:hidden;border:2px solid var(--line);padding:0;background:var(--surface-2);cursor:pointer}
 .thumbs button[aria-pressed="true"]{border-color:var(--gold)}
@@ -495,6 +496,42 @@ const downloadsImpl={async save({filename,data}){
 async function shareOrSave(blob,filename,text){
   try{const f=new File([blob],filename,{type:blob.type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text});return 'shared'}}catch(e){if(e&&e.name==='AbortError')return 'cancel'}
   await downloadsImpl.save({filename,data:blob});return 'saved';
+}
+/* Compartir: el teléfono solo deja abrir "Compartir" si se llama justo en el toque, por eso todo se prepara antes */
+function descargarArchivos(files){files.forEach((f,i)=>setTimeout(()=>downloadsImpl.save({filename:f.name,data:f}),i*500))}
+function compartirYa(files,text){
+  try{if(navigator.share&&navigator.canShare&&navigator.canShare({files})){
+    navigator.share({files,text}).catch(e=>{if(e&&e.name==='AbortError')return;console.error(e);descargarArchivos(files);toast('No se abrió el menú de compartir. Se descargó la imagen: envíala desde WhatsApp con el clip 📎.','bad')});return}}catch(e){console.error(e)}
+  descargarArchivos(files);toast(files.length>1?'Fotos descargadas. En WhatsApp toca el clip 📎 y elígelas de tu galería.':'Imagen descargada. En WhatsApp toca el clip 📎 y elígela de tu galería.','good');
+}
+async function fotoBlob(id){const u=blobUrl(id);const r=await fetch(u+(u.includes('?')?'&':'?')+'compartir=1',{mode:'cors',cache:'no-store'});if(!r.ok)throw new Error('foto '+r.status);return r.blob()}
+function cargarImg(src){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src instanceof Blob?URL.createObjectURL(src):src})}
+function rrect(x,X,Y,w,h,r){x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath()}
+async function tarjetaPrenda(it,fb){
+  const W=1080,H=1350,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  try{await Promise.all([document.fonts.load('italic 800 76px Archivo'),document.fonts.load('800 40px Archivo'),document.fonts.load('700 40px "DM Sans"')])}catch(e){}
+  x.fillStyle='#0A0A0B';x.fillRect(0,0,W,H);
+  x.fillStyle='#EFEFEF';x.fillRect(0,0,W,1080);
+  if(fb){const im=await cargarImg(fb);const r=Math.min(W/im.naturalWidth,1080/im.naturalHeight),w=im.naturalWidth*r,h=im.naturalHeight*r;x.save();x.beginPath();x.rect(0,0,W,1080);x.clip();x.drawImage(im,(W-w)/2,(1080-h)/2,w,h);x.restore()}
+  else{const mo=await cargarImg(MONO);x.globalAlpha=.25;x.drawImage(mo,W/2-110,540-110,220,220);x.globalAlpha=1}
+  const g=x.createLinearGradient(0,0,0,210);g.addColorStop(0,'rgba(10,10,11,.8)');g.addColorStop(1,'rgba(10,10,11,0)');x.fillStyle=g;x.fillRect(0,0,W,210);
+  const lg=await cargarImg(LOGO);const lh=72,lw=lg.naturalWidth*lh/lg.naturalHeight;x.drawImage(lg,44,40,lw,lh);
+  const tt=String(it.talla||'');if(tt){x.font='800 40px Archivo, sans-serif';const tw=x.measureText(tt).width+44;rrect(x,W-44-tw,42,tw,66,14);x.fillStyle='rgba(10,10,11,.85)';x.fill();x.fillStyle='#F3EFE6';x.textAlign='center';x.textBaseline='middle';x.fillText(tt,W-44-tw/2,76)}
+  x.textAlign='left';x.textBaseline='alphabetic';
+  if(enOferta(it)){const pc='−'+Math.round(pctOferta(it)*100)+'%';x.font='800 40px Archivo, sans-serif';const pw=x.measureText(pc).width+40;rrect(x,44,960,pw,72,14);x.fillStyle='#D49E2C';x.fill();x.fillStyle='#111';x.textBaseline='middle';x.fillText(pc,64,997);x.textBaseline='alphabetic';
+    x.font='800 26px "DM Sans", sans-serif';x.fillStyle='#0A0A0B';rrect(x,44+pw+12,972,x.measureText(promoNombre().toUpperCase()).width+32,48,12);x.fill();x.fillStyle='#F0C565';x.fillText(promoNombre().toUpperCase(),44+pw+28,1005)}
+  x.fillStyle='#D49E2C';x.font='800 30px "DM Sans", sans-serif';try{x.letterSpacing='4px'}catch(e){}x.fillText(String(it.marca||'').toUpperCase(),48,1140);try{x.letterSpacing='0px'}catch(e){}
+  x.fillStyle='#F3EFE6';x.font='700 40px "DM Sans", sans-serif';
+  const words=String(it.articulo||'').split(/\s+/);let line='',y=1192,lines=0;
+  for(const wd of words){const tst=line?line+' '+wd:wd;if(x.measureText(tst).width>560&&line){x.fillText(line,48,y);y+=48;line=wd;if(++lines===1&&x.measureText(words.slice(words.indexOf(wd)).join(' ')).width>560){let rest=words.slice(words.indexOf(wd)).join(' ');while(x.measureText(rest+'…').width>560)rest=rest.slice(0,-1);x.fillText(rest+'…',48,y);line='';lines=2;break}}else line=tst}
+  if(line&&lines<2)x.fillText(line,48,y);
+  x.textAlign='right';
+  if(enOferta(it)){x.fillStyle='#9C978C';x.font='600 36px "DM Sans", sans-serif';const old=cop(it.precio);x.fillText(old,W-48,1148);const ow=x.measureText(old).width;x.strokeStyle='#9C978C';x.lineWidth=3;x.beginPath();x.moveTo(W-48-ow,1136);x.lineTo(W-48,1136);x.stroke()}
+  x.fillStyle='#F0C565';x.font='italic 800 78px Archivo, sans-serif';x.fillText(cop(precioFinal(it)),W-48,1236);
+  x.fillStyle='#D49E2C';x.fillRect(48,1270,W-96,2);
+  x.textAlign='left';x.fillStyle='#9C978C';x.font='500 25px "DM Sans", sans-serif';
+  x.fillText([cfg('negocio'),cfg('ciudad'),cfg('whatsapp')&&('WhatsApp '+cfg('whatsapp')),cfg('instagram')].filter(Boolean).join('   ·   '),48,1318);
+  return new Promise(ok=>c.toBlob(ok,'image/jpeg',.9));
 }
 let channel=null;
 async function loadAll(){
@@ -1160,6 +1197,7 @@ function itemModal(key){
           ${st.sel>0?`<button class="btn ghost sm" data-a="principal">Usar como foto principal</button>`:''}
           ${st.fotos.length?`<button class="btn ghost sm" data-a="quitar-foto">Quitar esta foto</button>`:''}
           <p class="hint" style="margin:0">Puedes elegir varias fotos a la vez: frente, espalda y detalles.</p>`:`<p class="hint warn">Inicia sesión para subir fotos.</p>`}
+        <div id="im-share" class="share-box"></div>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
         <div class="eyebrow">Lote: ${esc(lote().nombre)} · dólar a ${int(lote().dolar)} · +${esc(lote().impPct)}%</div>
@@ -1183,9 +1221,33 @@ function itemModal(key){
       <span class="grow"></span>
       ${cur.stock>0?`<button class="btn" data-a="vender">Vender</button>`:''}
       <button class="btn primary" data-a="save" ${busy?'disabled':''}>${busy?'Guardando…':'Guardar'}</button>
-    </div>`});calc()};
+    </div>`});calc();pintarShare();setTimeout(prepShare,0)};
+  let sh={k:'',estado:'idle'},shT=0;
+  const shareKey=()=>JSON.stringify([st.fotos,st.precio,st.oferta,st.marca,st.articulo,st.talla]);
+  function pintarShare(){const el=$('#im-share',m.body);if(!el)return;const n=st.fotos.length;
+    el.innerHTML=`<div class="sub" style="font-size:11.5px">Enviar a clientes</div>
+      ${sh.estado==='error'?`<p class="hint bad" style="margin:0">No se pudieron preparar las imágenes.</p><button type="button" class="btn sm" data-sh="retry">Reintentar</button>`:`
+      <button type="button" class="btn primary full" data-sh="card" ${sh.estado==='ok'?'':'disabled'}>${sh.estado==='ok'?'📤 Enviar con precio':'Preparando…'}</button>
+      ${n?`<button type="button" class="btn full" data-sh="fotos" ${sh.estado==='ok'?'':'disabled'}>📷 Enviar ${n>1?n+' fotos':'foto'} sin precio</button>`:''}
+      <p class="hint" style="margin:0">En el celular se abre Compartir: elige WhatsApp. En el computador se descarga la imagen.</p>`}`}
+  async function prepShare(){const k=shareKey();if(sh.k===k&&sh.estado!=='error')return;sh={k,estado:'prep'};pintarShare();
+    try{const base0=D.byKey.get(key)||it0;const pv=parseNum(st.precio),ov=parseNum(st.oferta);
+      const it={...base0,marca:st.marca.trim().toUpperCase(),articulo:st.articulo.trim(),talla:(st.talla.trim()||'ÚNICA').toUpperCase(),precio:pv,oferta:ov>0&&ov<pv?{precio:ov}:null};
+      const blobs=[];for(const f of st.fotos)blobs.push(await fotoBlob(f));
+      const card=await tarjetaPrenda(it,blobs[0]||null);if(sh.k!==k)return;
+      const nombre=norm(`${it.marca} ${it.articulo} ${it.talla}`).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'prenda';
+      sh.card=new File([card],`${nombre}-precio.jpg`,{type:'image/jpeg'});
+      sh.fotos=blobs.map((b,i)=>new File([b],`${nombre}-${i+1}.${((b.type||'image/jpeg').split('/')[1]||'jpg').replace('jpeg','jpg')}`,{type:b.type||'image/jpeg'}));
+      sh.texto=`${it.marca?it.marca+' · ':''}${it.articulo} · Talla ${it.talla} · ${cop(precioFinal(it))}${enOferta(it)?` (antes ${cop(it.precio)}, ${promoNombre()})`:''}`;
+      sh.estado='ok';
+    }catch(e){console.error(e);if(sh.k===k)sh.estado='error'}
+    if(sh.k===k)pintarShare()}
+  m.body.addEventListener('click',e=>{const b=e.target.closest('[data-sh]');if(!b)return;
+    if(b.dataset.sh==='retry'){sh.k='';prepShare();return}
+    if(sh.estado!=='ok')return;
+    compartirYa(b.dataset.sh==='card'?[sh.card]:sh.fotos,sh.texto)});
   draw();
-  m.body.addEventListener('input',e=>{const f=e.target.dataset.f;if(f){st[f]=e.target.value;calc()}});
+  m.body.addEventListener('input',e=>{const f=e.target.dataset.f;if(f){st[f]=e.target.value;calc();clearTimeout(shT);shT=setTimeout(prepShare,900)}});
   m.body.addEventListener('change',e=>{if(e.target.id==='im-sec')st.seccion=e.target.value});
   m.body.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(!a)return;
     if(a.dataset.a==='of-pct'){const pc=parseNum(($('#im-ofpct',m.body)||{}).value);const pr=parseNum(st.precio);if(!(pc>0&&pc<100)||!pr){toast('Escribe un porcentaje entre 1 y 99.','bad');return}const pf=String(Math.round(pr)).endsWith('999')?'999':'000';st.oferta=int(redondear(pr*(1-pc/100),pf));$('#im-oferta',m.body).value=st.oferta;calc()}
@@ -1484,8 +1546,18 @@ function ventaDetalle(id,fallback){
     <div class="sheet-f">
       <button class="btn danger" data-a="del">${ic(IC.trash)}Borrar venta</button><span class="grow"></span>
       <button class="btn" data-a="copiar">Copiar texto</button>
-      <button class="btn primary" data-a="img">${ic(IC.dl)}Enviar o descargar factura</button>
-    </div>`})};
+      <button class="btn primary" data-a="img">${ic(IC.dl)}${fx.blob&&fx.k===facKey(v)?'Enviar factura':'Preparando factura…'}</button>
+    </div>`});setTimeout(()=>prepFactura(v),0)};
+  let fx={k:'',blob:null};
+  const facKey=v=>JSON.stringify([v.factura,v.fecha,v.total,v.descuento,v.abonos,v.cliente,v.items,cfg('negocio'),cfg('whatsapp'),cfg('instagram'),cfg('ciudad'),cfg('nit')]);
+  const facNombre=v=>`factura-${v.factura}-${norm((v.cliente&&v.cliente.nombre)||'cliente').replace(/[^a-z0-9]+/g,'-')}.png`;
+  async function prepFactura(v){const k=facKey(v);if(fx.k===k)return;fx={k,blob:null};
+    try{if(!window.html2canvas)await loadScript(H2C_SRC);await document.fonts.ready;
+      const z=$('#render-zone');z.innerHTML=facturaHTML(v);
+      const canvas=await window.html2canvas(z.firstElementChild,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});z.innerHTML='';
+      const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));if(fx.k===k)fx.blob=blob;
+    }catch(e){console.error(e)}
+    const b=$('[data-a="img"]',m.body);if(b&&fx.k===k&&fx.blob)b.innerHTML=`${ic(IC.dl)}Enviar factura`}
   draw();m.onData=draw;
   m.body.addEventListener('input',e=>{const k=e.target.dataset.ab;if(k)ab[k]=e.target.value});
   m.body.addEventListener('change',e=>{const k=e.target.dataset.ab;if(k)ab[k]=e.target.value});
@@ -1506,6 +1578,7 @@ function ventaDetalle(id,fallback){
       const s=saldoVenta(v);const txt=`*${cfg('negocio')}* · Factura #${v.factura}\n${fmtF(v.fecha)}\nCliente: ${(v.cliente&&v.cliente.nombre)||'Cliente de mostrador'}\n\n${(v.items||[]).map(i=>`${i.cant} × ${i.marca?i.marca+' ':''}${i.desc} (${i.talla}) — ${cop(i.precio*i.cant)}`).join('\n')}\n${v.descuento?`Descuento: −${cop(v.descuento)}\n`:''}*Total: ${cop(v.total)}*\n${s>0?`Abonado: ${cop(abonado(v))}\n*Saldo pendiente: ${cop(s)}*`:'Pagada ✓'}`;
       try{await navigator.clipboard.writeText(txt);toast('Texto copiado. Pégalo en WhatsApp.','good')}catch(err){toast('No se pudo copiar en esta vista.','bad')}
     }
+    if(act==='img'&&fx.blob&&fx.k===facKey(v)){compartirYa([new File([fx.blob],facNombre(v),{type:'image/png'})],`${cfg('negocio')} · Factura #${v.factura}`);return}
     if(act==='img'){
       a.disabled=true;a.textContent='Preparando…';
       try{
