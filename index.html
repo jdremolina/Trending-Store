@@ -384,7 +384,7 @@ function loadScript(src){return new Promise((ok,no)=>{const s=document.createEle
 
 /* ---------- state ---------- */
 const S={lotes:[],ventas:[],caja:[],papelera:[],config:{},got:{},ok:{},status:'conectando',slow:false,online:navigator.onLine,
-  view:'resumen',per:null,inv:{q:'',sec:'',oferta:false,lote:'',marca:'',talla:'',estado:'disp',modo:'fotos',orden:'lote'},
+  view:'resumen',per:null,inv:{q:'',sec:'',oferta:false,lote:'',marca:'',talla:'',precio:'',pmin:'',pmax:'',estado:'disp',modo:'fotos',orden:'lote'},
   cajaForm:{tipo:'salida',cat:'Pago empleados',desc:'',monto:'',fecha:hoy()},ventasQ:''};
 (function(){const d=new Date();S.per={tipo:'mes',y:d.getFullYear(),m:d.getMonth()+1}})();
 let assets=null,downloads=null,sb=null;
@@ -780,6 +780,8 @@ function chartSVG({labels,a,b,every}){
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ventas y ganancia del periodo">${g}${bars}</svg>`;
 }
 
+const RANGOS=[['h200','Hasta $200.000',0,200000],['h300','Hasta $300.000',0,300000],['h400','Hasta $400.000',0,400000],['h500','Hasta $500.000',0,500000],['m500','Más de $500.000',500001,Infinity],['rango','Rango personalizado…']];
+function rangoPrecio(f){if(f.precio==='rango'){const lo=parseNum(f.pmin)||0,hi=parseNum(f.pmax)||Infinity;return [lo,hi]}const r=RANGOS.find(x=>x[0]===f.precio);return r?[r[2],r[3]]:[0,Infinity]}
 function invFiltered(ignorarEstado){
   const f=ignorarEstado?{...S.inv,estado:'todas'}:S.inv,q=norm(f.q);
   let it=D.items.filter(i=>{
@@ -790,11 +792,12 @@ function invFiltered(ignorarEstado){
     if(f.lote&&i.loteId!==f.lote)return false;
     if(f.marca&&i.marca!==f.marca)return false;
     if(f.talla&&i.talla!==f.talla)return false;
+    if(f.precio){const pf=precioFinal(i),[lo,hi]=rangoPrecio(f);if(pf<lo||pf>hi)return false}
     if(q&&!norm(`${i.marca} ${i.articulo} ${i.ref} ${i.talla} ${i.loteNombre}`).includes(q))return false;
     return true;
   });
   const o=f.orden;
-  it.sort(o==='precio'?(a,b)=>(b.precio||0)-(a.precio||0):o==='marca'?(a,b)=>a.marca.localeCompare(b.marca)||a.articulo.localeCompare(b.articulo):o==='ganancia'?(a,b)=>((b.precio||0)-(b.costo||0))-((a.precio||0)-(a.costo||0)):(a,b)=>a.ord-b.ord);
+  it.sort(o==='precio'||o==='precio-desc'?(a,b)=>precioFinal(b)-precioFinal(a):o==='precio-asc'?(a,b)=>precioFinal(a)-precioFinal(b):o==='ganancia-asc'?(a,b)=>(precioFinal(a)-(a.costo||0))-(precioFinal(b)-(b.costo||0)):o==='marca'?(a,b)=>a.marca.localeCompare(b.marca)||a.articulo.localeCompare(b.articulo):o==='ganancia'?(a,b)=>((b.precio||0)-(b.costo||0))-((a.precio||0)-(a.costo||0)):(a,b)=>a.ord-b.ord);
   return it;
 }
 function vInventario(){
@@ -824,10 +827,12 @@ function vInventario(){
       <label class="sr" for="inv-lote">Lote</label><select id="inv-lote" data-inv="lote"><option value="">Todos los lotes</option>${D.lotesOrd.map(l=>`<option value="${esc(l.id)}" ${f.lote===l.id?'selected':''}>${esc(l.nombre)}</option>`).join('')}</select>
       <label class="sr" for="inv-marca">Marca</label><select id="inv-marca" data-inv="marca"><option value="">Todas las marcas</option>${D.marcas.map(m=>`<option ${f.marca===m?'selected':''}>${esc(m)}</option>`).join('')}</select>
       <label class="sr" for="inv-talla">Talla</label><select id="inv-talla" data-inv="talla"><option value="">Todas las tallas</option>${D.tallas.map(t=>`<option ${f.talla===t?'selected':''}>${esc(t)}</option>`).join('')}</select>
-      <label class="sr" for="inv-orden">Orden</label><select id="inv-orden" data-inv="orden"><option value="lote" ${f.orden==='lote'?'selected':''}>Por lote</option><option value="marca" ${f.orden==='marca'?'selected':''}>Por marca</option><option value="precio" ${f.orden==='precio'?'selected':''}>Mayor precio</option><option value="ganancia" ${f.orden==='ganancia'?'selected':''}>Mayor ganancia</option></select>
+      <label class="sr" for="inv-orden">Orden</label><select id="inv-orden" data-inv="orden"><option value="lote" ${f.orden==='lote'?'selected':''}>Por lote</option><option value="marca" ${f.orden==='marca'?'selected':''}>Por marca</option><option value="precio-asc" ${f.orden==='precio-asc'?'selected':''}>Precio: menor a mayor</option><option value="precio-desc" ${f.orden==='precio-desc'||f.orden==='precio'?'selected':''}>Precio: mayor a menor</option><option value="ganancia" ${f.orden==='ganancia'?'selected':''}>Ganancia: mayor a menor</option><option value="ganancia-asc" ${f.orden==='ganancia-asc'?'selected':''}>Ganancia: menor a mayor</option></select>
+      <label class="sr" for="inv-precio">Precio</label><select id="inv-precio" data-inv="precio"><option value="">Todos los precios</option>${RANGOS.map(r=>`<option value="${r[0]}" ${f.precio===r[0]?'selected':''}>${r[1]}</option>`).join('')}</select>
+      ${f.precio==='rango'?`<label class="sr" for="inv-pmin">Desde</label><input id="inv-pmin" data-inv="pmin" data-money inputmode="numeric" value="${esc(f.pmin)}" placeholder="Desde $" style="width:130px"><label class="sr" for="inv-pmax">Hasta</label><input id="inv-pmax" data-inv="pmax" data-money inputmode="numeric" value="${esc(f.pmax)}" placeholder="Hasta $" style="width:130px">`:''}
       <div class="seg" role="group" aria-label="Vista"><button data-act="modo" data-m="fotos" aria-pressed="${f.modo==='fotos'}" title="Fotos">${ic(IC.grid)}</button><button data-act="modo" data-m="lista" aria-pressed="${f.modo==='lista'}" title="Lista">${ic(IC.rows)}</button></div>
     </div>
-    <p class="hint" style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center"><span>${list.length} resultado${list.length===1?'':'s'}${sinFoto?` · ${sinFoto} prendas disponibles sin foto: tócalas para agregarla`:''}${S.papelera.length?` · <a href="#ajustes" class="gold">Papelera (${S.papelera.length})</a>`:''}</span>${list.length?`<button class="btn sm primary" data-act="poner-oferta">🏷️ Descuento ${esc(promoNombre())} a estos ${list.length}</button>`:''}${(f.q||f.marca||f.lote||f.sec)&&list.length?`<button class="btn sm" data-act="cambiar-marca">Cambiar marca de estos resultados</button>`:''}</p>
+    <p class="hint" style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center"><span>${list.length} resultado${list.length===1?'':'s'}${sinFoto?` · ${sinFoto} prendas disponibles sin foto: tócalas para agregarla`:''}${S.papelera.length?` · <a href="#ajustes" class="gold">Papelera (${S.papelera.length})</a>`:''}</span>${list.length?`<button class="btn sm primary" data-act="poner-oferta">🏷️ Descuento ${esc(promoNombre())} a estos ${list.length}</button>`:''}${(f.q||f.marca||f.lote||f.sec||f.precio)&&list.length?`<button class="btn sm" data-act="cambiar-marca">Cambiar marca de estos resultados</button>`:''}</p>
   </div>
   ${seedCard()}
   ${!list.length?`<div class="card empty"><img src="${MONO}" alt="">${D.items.length?'Nada coincide con esos filtros.':'Todavía no hay prendas. Registra tu primer lote de USA para llenar el inventario.'}${D.items.length?'':`<button class="btn primary" data-act="nuevo-lote">${ic(IC.plus)}Nuevo lote</button>`}</div>`
