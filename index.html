@@ -235,6 +235,9 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 @media (max-width:620px){.item-form{grid-template-columns:1fr}.item-form .photo-col{max-width:220px}}
 .vm{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}
 @media (max-width:820px){.vm{grid-template-columns:1fr}}
+.vm-bus{display:grid;grid-template-columns:minmax(0,1fr) 150px 104px;gap:8px;align-items:end}
+@media(max-width:560px){.vm-bus{grid-template-columns:1fr 1fr}.vm-bus>.fld:first-child{grid-column:1/-1}}
+.vm-bus select.on{border-color:var(--gold);color:var(--gold)}
 .vm-list{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px}
 .cart-line{display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
 .cart-line:first-child{border-top:0}
@@ -1480,14 +1483,17 @@ function loteModal(id){
 
 /* Venta */
 function ventaModal(preKeys=[]){
-  const st={q:'',fecha:hoy(),nombre:'',cc:'',tel:'',correo:'',pago:'contado',abono:'',metodo:'Efectivo',canal:'Tienda',dpct:'',dmot:MOTIVOS_DESC[0],nota:'',cart:[]};
+  const st={q:'',fm:'',ft:'',fecha:hoy(),nombre:'',cc:'',tel:'',correo:'',pago:'contado',abono:'',metodo:'Efectivo',canal:'Tienda',dpct:'',dmot:MOTIVOS_DESC[0],nota:'',cart:[]};
   const addKey=k=>{const it=D.byKey.get(k);if(!it||it.stock<=0)return false;const c=st.cart.find(x=>x.key===k);if(c){if(c.cant>=it.stock){toast(`Solo hay ${it.stock} de esa prenda.`,'bad');return false}c.cant++}else st.cart.push({key:k,cant:1,precio:precioFinal(it)?int(precioFinal(it)):''});return true};
   preKeys.forEach(addKey);
   const m=openModal(`Nueva venta · factura #${D.nextFactura}`,'wide');let busy=false;
   const clientes=[...D.clientes.values()];
   m.body.innerHTML=`<div class="vm">
     <section style="display:flex;flex-direction:column;gap:10px">
-      <div class="fld"><label for="vm-q">Buscar prenda disponible</label><input id="vm-q" type="search" placeholder="Marca, prenda, talla o referencia" autocomplete="off"></div>
+      <div class="vm-bus"><div class="fld"><label for="vm-q">Buscar prenda disponible</label><input id="vm-q" type="search" placeholder="Prenda o referencia" autocomplete="off"></div>
+        <div class="fld"><label for="vm-fm">Marca</label><select id="vm-fm"></select></div>
+        <div class="fld"><label for="vm-ft">Talla</label><select id="vm-ft"></select></div></div>
+      <div class="hint" id="vm-cuenta" style="margin:-2px 0 0"></div>
       <div class="vm-list" id="vm-list"></div>
     </section>
     <section style="display:flex;flex-direction:column;gap:12px">
@@ -1509,9 +1515,23 @@ function ventaModal(preKeys=[]){
       <div class="row2"><div class="fld"><label for="vm-can">Vendido por</label><select id="vm-can" data-v="canal">${CANALES.map(x=>`<option>${x}</option>`).join('')}</select></div><div class="fld"><label for="vm-nota">Nota</label><input id="vm-nota" data-v="nota" placeholder="Opcional"></div></div>
       <div class="sheet-f"><span class="grow"></span><button class="btn ghost" data-a="cancel">Cancelar</button><button class="btn primary" data-a="save" id="vm-save">Guardar venta</button></div>
     </section></div>`;
+  const ORD_T=['XXS','XS','S','M','L','XL','XXL','2XL','XXXL','3XL'];
+  const ordTalla=(a,b)=>{const ia=ORD_T.indexOf(a),ib=ORD_T.indexOf(b),na=parseFloat(a),nb=parseFloat(b);
+    if(ia>=0&&ib>=0)return ia-ib;if(ia>=0)return -1;if(ib>=0)return 1;if(!isNaN(na)&&!isNaN(nb))return na-nb;return a.localeCompare(b)};
+  const drawFiltros=()=>{
+    const cnt=(arr,f)=>{const mp=new Map();for(const i of arr){const k=f(i);if(k)mp.set(k,(mp.get(k)||0)+1)}return mp};
+    const marcas=cnt(D.disp,i=>i.marca);if(st.fm&&!marcas.has(st.fm))st.fm='';
+    const tallas=cnt(D.disp.filter(i=>!st.fm||i.marca===st.fm),i=>(i.talla||'').toUpperCase());if(st.ft&&!tallas.has(st.ft))st.ft='';
+    const sm=$('#vm-fm',m.body),stl=$('#vm-ft',m.body);
+    sm.innerHTML=`<option value="">Todas</option>${[...marcas].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,n])=>`<option value="${esc(k)}" ${st.fm===k?'selected':''}>${esc(k)} (${n})</option>`).join('')}`;
+    stl.innerHTML=`<option value="">Todas</option>${[...tallas].sort((a,b)=>ordTalla(a[0],b[0])).map(([k,n])=>`<option value="${esc(k)}" ${st.ft===k?'selected':''}>${esc(k)} (${n})</option>`).join('')}`;
+    sm.classList.toggle('on',!!st.fm);stl.classList.toggle('on',!!st.ft);
+  };
   const drawList=()=>{
     const q=norm(st.q);
-    const list=D.disp.filter(i=>!q||norm(`${i.marca} ${i.articulo} ${i.talla} ${i.ref}`).includes(q)).slice(0,80);
+    const all=D.disp.filter(i=>(!st.fm||i.marca===st.fm)&&(!st.ft||(i.talla||'').toUpperCase()===st.ft)&&(!q||norm(`${i.marca} ${i.articulo} ${i.talla} ${i.ref}`).includes(q)));
+    const list=all.slice(0,80);
+    const ce=$('#vm-cuenta',m.body);if(ce)ce.innerHTML=st.fm||st.ft||q?`${all.length} prenda${all.length===1?'':'s'} disponible${all.length===1?'':'s'}${st.fm||st.ft?` · <button type="button" class="linkish" data-a="limpiar-f" style="background:none;border:0;padding:0;color:var(--gold);font:inherit;font-weight:700;cursor:pointer">Quitar filtros</button>`:''}`:'';
     $('#vm-list',m.body).innerHTML=list.length?`<div class="list">${list.map(i=>{const inCart=(st.cart.find(c=>c.key===i.key)||{}).cant||0;return `<button class="li" style="padding:9px 10px" data-a="add" data-k="${esc(i.key)}" ${inCart>=i.stock?'disabled':''}><div class="thumb">${photoTag(i.foto)}</div><div style="min-width:0"><div class="m gold" style="font-weight:800;letter-spacing:.08em">${esc(i.marca)}</div><div class="t" style="font-size:14px">${esc(i.articulo)}</div><div class="m">Talla ${esc(i.talla)}${i.ref?' · '+esc(i.ref):''}${i.stock>1?` · ${i.stock} disp.`:''}</div></div><div class="r num">${enOferta(i)?`<s class="m">${cop(i.precio)}</s><br>`:''}<b class="${enOferta(i)?'gold':''}">${cop(precioFinal(i))}</b>${inCart?`<div class="m good">En la venta</div>`:''}</div></button>`}).join('')}</div>`:`<div class="empty">${D.disp.length?'Nada coincide.':'No hay prendas disponibles.'}</div>`;
   };
   const totals=()=>{
@@ -1532,11 +1552,13 @@ function ventaModal(preKeys=[]){
       <div style="display:flex;gap:10px;min-width:0"><div class="thumb">${photoTag(it.foto)}</div><div style="min-width:0"><div class="t" style="font-weight:600">${esc(it.articulo||'Prenda')}</div><div class="m muted" style="font-size:12.5px">${esc(it.marca||'')} · Talla ${esc(it.talla||'')} · costo ${cop(it.costo)}${(()=>{const pv=parseNum(c.precio);return it.precio&&pv&&pv<it.precio?` · <span class="gold">antes ${cop(it.precio)}, −${Math.round((1-pv/it.precio)*100)}%</span>`:''})()}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><span class="stepper"><button data-a="dec" data-i="${i}" aria-label="Menos">−</button><span>${c.cant}</span><button data-a="inc" data-i="${i}" aria-label="Más">+</button></span><input id="vm-p-${i}" data-ci="${i}" data-money inputmode="numeric" value="${esc(c.precio)}" style="width:130px" aria-label="Precio unitario"></div></div></div>
       <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px"><b class="num" id="vm-sub-${i}"></b><button class="icon-btn" data-a="rm" data-i="${i}" aria-label="Quitar">${ic(IC.trash)}</button></div></div>`}).join(''):`<p class="hint" style="margin:0">Toca una prenda de la lista para agregarla.</p>`});drawTot()};
-  drawList();drawCart();
-  m.onData=()=>{st.cart=st.cart.filter(c=>D.byKey.get(c.key));drawList();drawCart();m.setTitle(`Nueva venta · factura #${D.nextFactura}`)};
+  drawFiltros();drawList();drawCart();
+  m.onData=()=>{st.cart=st.cart.filter(c=>D.byKey.get(c.key));drawFiltros();drawList();drawCart();m.setTitle(`Nueva venta · factura #${D.nextFactura}`)};
   m.body.addEventListener('input',e=>{
     const t=e.target;
     if(t.id==='vm-q'){st.q=t.value;drawList();return}
+    if(t.id==='vm-fm'){st.fm=t.value;drawFiltros();drawList();return}
+    if(t.id==='vm-ft'){st.ft=t.value;drawFiltros();drawList();return}
     if(t.dataset.ci!=null){st.cart[+t.dataset.ci].precio=t.value;drawTot();return}
     if(t.dataset.v){st[t.dataset.v]=t.value;
       if(t.dataset.v==='nombre'){const c=D.clientes.get(norm(t.value));if(c){if(!st.cc&&c.cc){st.cc=c.cc;$('#vm-cc',m.body).value=c.cc}if(!st.tel&&c.tel){st.tel=c.tel;$('#vm-tel',m.body).value=c.tel}if(!st.correo&&c.correo){st.correo=c.correo;$('#vm-cor',m.body).value=c.correo}}}
@@ -1548,6 +1570,7 @@ function ventaModal(preKeys=[]){
     if(act==='add'){if(addKey(a.dataset.k)){drawList();drawCart()}}
     if(act==='inc'||act==='dec'){const c=st.cart[+a.dataset.i];const it=D.byKey.get(c.key);if(act==='inc'){if(c.cant>=it.stock){toast(`Solo hay ${it.stock} de esa prenda.`,'bad');return}c.cant++}else if(c.cant>1)c.cant--;drawList();drawCart()}
     if(act==='rm'){st.cart.splice(+a.dataset.i,1);drawList();drawCart()}
+    if(act==='limpiar-f'){st.fm='';st.ft='';drawFiltros();drawList();return}
     if(act==='pct'){st.dpct=a.dataset.p==='0'?'':a.dataset.p;$('#vm-dpct',m.body).value=st.dpct;drawTot()}
     if(act==='cancel')m.close();
     if(act==='save'){
