@@ -295,6 +295,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .factura .ff{margin-top:16px;background:#0A0A0B;color:#a9a294;padding:14px 26px;font-size:11.5px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
 .factura .ff b{color:#F3EFE6;font-family:var(--font-display);letter-spacing:.06em;text-transform:uppercase;font-size:12px}
 .factura .ff .gr{margin-left:auto;color:#D49E2C;letter-spacing:.16em;text-transform:uppercase;font-size:9.5px;font-weight:800}
+.fld[hidden]{display:none!important}
 .pct-in{position:relative}.pct-in input{padding-right:30px}.pct-in span{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:700;pointer-events:none}
 .pct-chips{display:flex;flex-wrap:wrap;gap:6px}.pct-chips .btn.on{background:var(--gold-soft);color:var(--gold);border-color:var(--gold)}
 .li .ck{width:20px;height:20px;flex:none;accent-color:var(--gold)}
@@ -1483,7 +1484,7 @@ function loteModal(id){
 
 /* Venta */
 function ventaModal(preKeys=[]){
-  const st={q:'',fm:'',ft:'',fecha:hoy(),nombre:'',cc:'',tel:'',correo:'',pago:'contado',abono:'',metodo:'Efectivo',canal:'Tienda',dpct:'',dmot:MOTIVOS_DESC[0],nota:'',cart:[]};
+  const st={q:'',fm:'',ft:'',fecha:hoy(),nombre:'',cc:'',tel:'',correo:'',pago:'contado',abono:'',metodo:'Efectivo',canal:'Tienda',dpct:'',dcop:'',dmodo:'pct',dmot:MOTIVOS_DESC[0],nota:'',cart:[]};
   const addKey=k=>{const it=D.byKey.get(k);if(!it||it.stock<=0)return false;const c=st.cart.find(x=>x.key===k);if(c){if(c.cant>=it.stock){toast(`Solo hay ${it.stock} de esa prenda.`,'bad');return false}c.cant++}else st.cart.push({key:k,cant:1,precio:precioFinal(it)?int(precioFinal(it)):''});return true};
   preKeys.forEach(addKey);
   const m=openModal(`Nueva venta · factura #${D.nextFactura}`,'wide');let busy=false;
@@ -1504,7 +1505,8 @@ function ventaModal(preKeys=[]){
       <h3 class="sub">Prendas</h3>
       <div id="vm-cart"></div>
       <h3 class="sub">Descuento especial</h3>
-      <div class="row2"><div class="fld"><label for="vm-dpct">Porcentaje</label><div class="pct-in"><input id="vm-dpct" data-v="dpct" inputmode="decimal" placeholder="0" autocomplete="off"><span>%</span></div></div><div class="fld"><label for="vm-dmot">Motivo</label><select id="vm-dmot" data-v="dmot">${MOTIVOS_DESC.map(x=>`<option>${x}</option>`).join('')}</select></div></div>
+      <div class="seg" role="group" aria-label="Tipo de descuento" style="align-self:flex-start"><button type="button" data-a="dmodo" data-m="pct" aria-pressed="true">En porcentaje (%)</button><button type="button" data-a="dmodo" data-m="cop" aria-pressed="false">En pesos ($)</button></div>
+      <div class="row2"><div class="fld" id="vm-dpct-w"><label for="vm-dpct">Porcentaje</label><div class="pct-in"><input id="vm-dpct" data-v="dpct" inputmode="decimal" placeholder="0" autocomplete="off"><span>%</span></div></div><div class="fld" id="vm-dcop-w" hidden><label for="vm-dcop">Valor del descuento</label><input id="vm-dcop" data-v="dcop" data-money inputmode="numeric" placeholder="$ 0" autocomplete="off"></div><div class="fld"><label for="vm-dmot">Motivo</label><select id="vm-dmot" data-v="dmot">${MOTIVOS_DESC.map(x=>`<option>${x}</option>`).join('')}</select></div></div>
       <div class="pct-chips" id="vm-chips"></div>
       <div class="fld"><label for="vm-fecha">Fecha</label><input id="vm-fecha" type="date" data-v="fecha" value="${st.fecha}"></div>
       <div class="tot" id="vm-tot"></div>
@@ -1537,14 +1539,15 @@ function ventaModal(preKeys=[]){
   const totals=()=>{
     let sub=0,costo=0;
     for(const c of st.cart){const it=D.byKey.get(c.key);if(!it)continue;sub+=c.cant*parseNum(c.precio);costo+=c.cant*(it.costo||0)}
-    const pct=Math.max(0,Math.min(100,parseFloat(String(st.dpct).replace(',','.'))||0));const desc=Math.min(sub,Math.round(sub*pct/100));const total=sub-desc;
+    let pct,desc;if(st.dmodo==='cop'){desc=Math.max(0,Math.min(sub,Math.round(parseNum(st.dcop)||0)));pct=sub?Math.round(desc/sub*1000)/10:0}
+    else{pct=Math.max(0,Math.min(100,parseFloat(String(st.dpct).replace(',','.'))||0));desc=Math.min(sub,Math.round(sub*pct/100))}const total=sub-desc;
     const ab=st.pago==='contado'?total:Math.min(total,parseNum(st.abono));
-    return{sub,desc,pct,total,costo,gan:total-costo,ab,saldo:total-ab,tope:sub>costo?Math.floor((1-costo/sub)*100):0};
+    return{sub,desc,pct,total,costo,gan:total-costo,ab,saldo:total-ab,tope:sub>costo?Math.floor((1-costo/sub)*100):0,topeCop:Math.max(0,Math.floor(sub-costo))};
   };
   const drawTot=()=>{const t=totals();
     const rebaja=sum(st.cart,c=>{const it=D.byKey.get(c.key);const pv=parseNum(c.precio);return it&&it.precio>pv?(it.precio-pv)*c.cant:0});
-    $('#vm-tot',m.body).innerHTML=(rebaja?`<div><span class="gold">Rebaja en prendas</span><span class="num gold">− ${cop(rebaja)}</span></div>`:'')+`<div><span class="muted">Subtotal</span><span class="num">${cop(t.sub)}</span></div>${t.desc?`<div><span class="muted">${esc(st.dmot)} (${String(t.pct).replace('.',',')}%)</span><span class="num">− ${cop(t.desc)}</span></div>`:''}<div><span>Total a pagar</span><span class="big num">${cop(t.total)}</span></div><div><span class="muted">Ganancia</span><span class="num ${t.gan>=0?'good':'bad'}">${cop(t.gan)}</span></div>${st.pago==='credito'?`<div><span class="muted">Queda debiendo</span><span class="num warn">${cop(t.saldo)}</span></div>`:''}${t.gan<0&&st.cart.length?`<div><span class="bad" style="font-weight:700">Con este descuento pierdes plata</span><span class="num bad">${cop(t.gan)}</span></div>`:''}`;
-    const ch=$('#vm-chips',m.body);const chH=[5,10,15,20].map(n=>`<button type="button" class="btn sm ghost ${t.pct===n?'on':''}" data-a="pct" data-p="${n}">${n}%</button>`).join('')+(t.pct?`<button type="button" class="btn sm ghost" data-a="pct" data-p="0">Quitar</button>`:'')+(st.cart.length&&t.sub?`<span class="hint" style="align-self:center;margin-left:4px">Sin perder puedes dar hasta ${t.tope}%</span>`:'');if(ch&&ch.dataset.h!==chH){ch.innerHTML=chH;ch.dataset.h=chH}
+    $('#vm-tot',m.body).innerHTML=(rebaja?`<div><span class="gold">Rebaja en prendas</span><span class="num gold">− ${cop(rebaja)}</span></div>`:'')+`<div><span class="muted">Subtotal</span><span class="num">${cop(t.sub)}</span></div>${t.desc?`<div><span class="muted">${esc(st.dmot)}${st.dmodo==='pct'?` (${String(t.pct).replace('.',',')}%)`:''}</span><span class="num">− ${cop(t.desc)}</span></div>`:''}<div><span>Total a pagar</span><span class="big num">${cop(t.total)}</span></div><div><span class="muted">Ganancia</span><span class="num ${t.gan>=0?'good':'bad'}">${cop(t.gan)}</span></div>${st.pago==='credito'?`<div><span class="muted">Queda debiendo</span><span class="num warn">${cop(t.saldo)}</span></div>`:''}${t.gan<0&&st.cart.length?`<div><span class="bad" style="font-weight:700">Con este descuento pierdes plata</span><span class="num bad">${cop(t.gan)}</span></div>`:''}`;
+    const ch=$('#vm-chips',m.body);const enCop=st.dmodo==='cop';const chH=(enCop?[10000,20000,30000,50000].map(n=>`<button type="button" class="btn sm ghost ${t.desc===n?'on':''}" data-a="pct" data-p="${n}">$${(n/1000)}.000</button>`):[5,10,15,20].map(n=>`<button type="button" class="btn sm ghost ${t.pct===n?'on':''}" data-a="pct" data-p="${n}">${n}%</button>`)).join('')+(t.desc?`<button type="button" class="btn sm ghost" data-a="pct" data-p="0">Quitar</button>`:'')+(st.cart.length&&t.sub?`<span class="hint" style="align-self:center;margin-left:4px">Sin perder puedes dar hasta ${enCop?cop(t.topeCop):t.tope+'%'}</span>`:'');if(ch&&ch.dataset.h!==chH){ch.innerHTML=chH;ch.dataset.h=chH}
     $('#vm-save',m.body).disabled=!st.cart.length||busy;
     st.cart.forEach((c,i)=>{const e=$('#vm-sub-'+i,m.body);if(e)e.textContent=cop(c.cant*parseNum(c.precio))});
   };
@@ -1571,7 +1574,8 @@ function ventaModal(preKeys=[]){
     if(act==='inc'||act==='dec'){const c=st.cart[+a.dataset.i];const it=D.byKey.get(c.key);if(act==='inc'){if(c.cant>=it.stock){toast(`Solo hay ${it.stock} de esa prenda.`,'bad');return}c.cant++}else if(c.cant>1)c.cant--;drawList();drawCart()}
     if(act==='rm'){st.cart.splice(+a.dataset.i,1);drawList();drawCart()}
     if(act==='limpiar-f'){st.fm='';st.ft='';drawFiltros();drawList();return}
-    if(act==='pct'){st.dpct=a.dataset.p==='0'?'':a.dataset.p;$('#vm-dpct',m.body).value=st.dpct;drawTot()}
+    if(act==='pct'){const v=a.dataset.p==='0'?'':a.dataset.p;if(st.dmodo==='cop'){st.dcop=v;$('#vm-dcop',m.body).value=v?int(+v):''}else{st.dpct=v;$('#vm-dpct',m.body).value=v}drawTot()}
+    if(act==='dmodo'){st.dmodo=a.dataset.m;m.body.querySelectorAll('[data-a="dmodo"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===st.dmodo)));$('#vm-dpct-w',m.body).hidden=st.dmodo!=='pct';$('#vm-dcop-w',m.body).hidden=st.dmodo!=='cop';const i=$(st.dmodo==='cop'?'#vm-dcop':'#vm-dpct',m.body);drawTot();i.focus()}
     if(act==='cancel')m.close();
     if(act==='save'){
       if(busy||!canWrite())return;
@@ -1579,12 +1583,12 @@ function ventaModal(preKeys=[]){
       for(const c of st.cart){const it=D.byKey.get(c.key);if(!it||c.cant>it.stock){toast(`No hay suficiente stock de ${it?it.articulo:'una prenda'}.`,'bad');return}if(parseNum(c.precio)<=0){toast(`Ponle precio a ${it.articulo}.`,'bad');return}}
       const t=totals();
       if(st.correo.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.correo.trim())){toast('Revisa el correo del cliente, parece incompleto.','bad');$('#vm-cor',m.body).focus();return}
-      if(t.gan<0&&!(await confirmBox(`Con el ${t.pct}% de descuento pierdes ${cop(-t.gan)} en esta venta. ¿Guardarla así?`,'Sí, guardar',false)))return;
+      if(t.gan<0&&!(await confirmBox(`Con ese descuento (${cop(t.desc)}) pierdes ${cop(-t.gan)} en esta venta. ¿Guardarla así?`,'Sí, guardar',false)))return;
       if(st.pago==='credito'&&!st.nombre.trim()){toast('Para vender a crédito escribe el nombre del cliente.','bad');$('#vm-nom',m.body).focus();return}
       const items=st.cart.map(c=>{const it=D.byKey.get(c.key);return{loteId:it.loteId,itemId:it.id,desc:it.articulo,marca:it.marca,talla:it.talla,ref:it.ref||'',cant:c.cant,precio:Math.round(parseNum(c.precio)),precioLista:Math.round(+it.precio||0),promo:enOferta(it)?promoNombre():'',costo:it.costo||0}});
       const ts=Date.now();
       const abonos=t.ab>0?[{id:uid(),fecha:st.fecha,monto:Math.round(t.ab),metodo:st.metodo,ts}]:[];
-      const doc={factura:D.nextFactura,fecha:st.fecha,ts,cliente:{nombre:st.nombre.trim(),cc:st.cc.trim(),tel:st.tel.trim(),correo:st.correo.trim().toLowerCase()},items,subtotal:Math.round(t.sub),descuento:Math.round(t.desc),descPct:t.desc?t.pct:0,descMotivo:t.desc?st.dmot:'',total:Math.round(t.total),costo:Math.round(t.costo),ganancia:Math.round(t.total-t.costo),abonos,canal:st.canal,metodo:st.metodo,nota:st.nota.trim(),vendedor:(S.user&&S.user.email)||''};
+      const doc={factura:D.nextFactura,fecha:st.fecha,ts,cliente:{nombre:st.nombre.trim(),cc:st.cc.trim(),tel:st.tel.trim(),correo:st.correo.trim().toLowerCase()},items,subtotal:Math.round(t.sub),descuento:Math.round(t.desc),descPct:t.desc&&st.dmodo==='pct'?t.pct:0,descMotivo:t.desc?st.dmot:'',total:Math.round(t.total),costo:Math.round(t.costo),ganancia:Math.round(t.total-t.costo),abonos,canal:st.canal,metodo:st.metodo,nota:st.nota.trim(),vendedor:(S.user&&S.user.email)||''};
       busy=true;drawTot();
       const vid=newId('ventas');
       const ok=await write(()=>db.collection('ventas').doc(vid).set(doc));
