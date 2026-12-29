@@ -461,9 +461,10 @@ function derive(){
   D.unidades=sum(D.disp,i=>i.stock);D.valorCosto=sum(D.disp,i=>i.stock*(i.costo||0));D.valorVenta=sum(D.disp,i=>i.stock*(i.precio||0));
   // clientes
   const cl=new Map();
-  for(const v of S.ventas){const c=v.cliente||{};const n=(c.nombre||'').trim();if(!n)continue;const k=norm(n);const o=cl.get(k)||{nombre:n,cc:'',tel:'',correo:'',saldo:0,ventas:[]};if(c.cc)o.cc=c.cc;if(c.tel)o.tel=c.tel;if(c.correo)o.correo=c.correo;o.saldo+=saldoVenta(v);o.ventas.push(v);cl.set(k,o)}
+  for(const v of S.ventas){const c=v.cliente||{};const n=(c.nombre||'').trim();if(!n)continue;const k=norm(n);const o=cl.get(k)||{nombre:n,cc:'',tel:'',correo:'',saldo:0,ventas:[]};if(c.cc)o.cc=c.cc;if(c.tel)o.tel=c.tel;if(c.correo)o.correo=c.correo;o.saldo+=Math.max(0,saldoVenta(v));o.ventas.push(v);cl.set(k,o)}
   D.clientes=cl;
   D.porCobrar=sum(S.ventas,v=>Math.max(0,saldoVenta(v)));
+  D.sinNombreDeben=S.ventas.filter(v=>!((v.cliente||{}).nombre||'').trim()&&saldoVenta(v)>0);
   D.nextFactura=Math.max(cfg('facturaInicial')-1,...S.ventas.map(v=>+v.factura||0))+1;
   // caja
   const mov=[];
@@ -742,7 +743,7 @@ function vResumen(){
   const marcas=new Map();for(const v of P.ventas)for(const it of v.items||[]){const m=it.marca||'Sin marca';const o=marcas.get(m)||{u:0,gan:0,ing:0};o.u+=it.cant;o.ing+=it.cant*it.precio;o.gan+=it.cant*(it.precio-it.costo);marcas.set(m,o)}
   const marL=[...marcas.entries()].sort((a,b)=>b[1].ing-a[1].ing).slice(0,6);
   const maxM=Math.max(1,...marL.map(m=>m[1].ing));
-  const deudores=[...D.clientes.values()].filter(c=>c.saldo>0).sort((a,b)=>b.saldo-a.saldo).slice(0,6);
+  const deudoresT=[...D.clientes.values()].filter(c=>c.saldo>0).sort((a,b)=>b.saldo-a.saldo);const deudores=deudoresT.slice(0,6);const nDeu=deudoresT.length+D.sinNombreDeben.length;
   return `
   <div class="page-h"><div><div class="eyebrow">Trending Store</div><h1>Resumen de ${esc(perLabel())}</h1></div><span class="grow"></span>${perSel()}</div>
   <div class="quick">
@@ -794,7 +795,7 @@ function vResumen(){
       ${marL.length?`<div class="list">${marL.map(([m,o])=>`<div class="li" style="flex-wrap:wrap"><div class="t" style="min-width:120px">${esc(m)}</div><div class="r num">${cop(o.ing)} <span class="m">· ${o.u} u.</span></div><div class="bar" style="flex-basis:100%"><i style="width:${Math.max(3,o.ing/maxM*100)}%"></i></div></div>`).join('')}</div>`:`<div class="empty">Sin ventas en este periodo.</div>`}
     </div>
   </div>
-  ${deudores.length?`<div class="card"><div class="card-h"><h2>Clientes que te deben</h2><span class="grow"></span><span class="chip warn">${cop(D.porCobrar)}</span></div><div class="list">${deudores.map(c=>`<button class="li" data-act="ver-cliente" data-n="${esc(c.nombre)}"><div><div class="t">${esc(c.nombre)}</div><div class="m">${c.tel?esc(c.tel)+' · ':''}${c.ventas.filter(v=>saldoVenta(v)>0).length} factura(s) pendiente(s)</div></div><div class="r num warn">${cop(c.saldo)}</div></button>`).join('')}</div></div>`:''}
+  ${deudores.length?`<div class="card"><div class="card-h"><h2>Clientes que te deben</h2><span class="grow"></span><span class="chip warn">${cop(D.porCobrar)}</span></div><div class="list">${deudores.map(c=>`<button class="li" data-act="ver-cliente" data-n="${esc(c.nombre)}"><div><div class="t">${esc(c.nombre)}</div><div class="m">${c.tel?esc(c.tel)+' · ':''}${c.ventas.filter(v=>saldoVenta(v)>0).length} factura(s) pendiente(s)</div></div><div class="r num warn">${cop(c.saldo)}</div></button>`).join('')}</div>${nDeu>deudores.length?`<a class="btn ghost sm" href="#ventas" style="align-self:flex-start;margin-top:8px">Ver los ${nDeu} que te deben</a>`:''}</div>`:''}
   `;
 }
 function niceStep(x){if(x<=0)return 1;const e=Math.floor(Math.log10(x)),f=x/10**e;return(f<=1?1:f<=2?2:f<=5?5:10)*10**e}
@@ -883,15 +884,18 @@ function vVentas(){
   const list=[...S.ventas].filter(v=>q?norm(`${v.factura} ${v.cliente&&v.cliente.nombre} ${v.cliente&&v.cliente.cc} ${(v.items||[]).map(i=>i.desc+' '+i.marca).join(' ')}`).includes(q):inPer(v.fecha))
     .sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')||(b.factura||0)-(a.factura||0));
   const groups=new Map();for(const v of list){if(!groups.has(v.fecha))groups.set(v.fecha,[]);groups.get(v.fecha).push(v)}
-  const deudores=[...D.clientes.values()].filter(c=>c.saldo>0).sort((a,b)=>b.saldo-a.saldo);
+  const deudores=[...D.clientes.values()].filter(c=>c.saldo>0).sort((a,b)=>b.saldo-a.saldo);const nPend=S.ventas.filter(v=>saldoVenta(v)>0).length;
   return `
   <div class="page-h"><div><div class="eyebrow">${q?'Búsqueda':esc(perLabel())}</div><h1>Ventas</h1></div><span class="grow"></span>${perSel()}<button class="btn primary" data-act="nueva-venta">${ic(IC.plus)}Nueva venta</button></div>
   <div class="kpis">
     <div class="kpi"><span class="k">Vendido</span><span class="v">${cop(P.ing)}</span><span class="s">${P.ventas.length} facturas</span></div>
     <div class="kpi"><span class="k">Ganancia en prendas</span><span class="v good">${cop(P.bruta)}</span><span class="s">Margen ${P.ing?pct(P.bruta/P.ing):'—'}</span></div>
-    <div class="kpi"><span class="k">Te deben (total)</span><span class="v ${D.porCobrar?'warn':''}">${cop(D.porCobrar)}</span><span class="s">${deudores.length} cliente(s)</span></div>
+    <div class="kpi"><span class="k">Te deben (total)</span><span class="v ${D.porCobrar?'warn':''}">${cop(D.porCobrar)}</span><span class="s">${nPend} factura(s) · ${deudores.length+D.sinNombreDeben.length} cliente(s)</span></div>
   </div>
-  ${deudores.length?`<div class="card"><div class="card-h"><h2>Por cobrar</h2><span class="grow"></span><span class="muted" style="font-size:13px">Toca un cliente para registrar su abono</span></div><div class="list">${deudores.map(c=>`<button class="li" data-act="ver-cliente" data-n="${esc(c.nombre)}"><div><div class="t">${esc(c.nombre)}</div><div class="m">${c.tel?esc(c.tel)+' · ':''}${c.ventas.filter(v=>saldoVenta(v)>0).map(v=>'#'+v.factura).join(', ')}</div></div><div class="r num warn">${cop(c.saldo)}</div></button>`).join('')}</div></div>`:''}
+  ${deudores.length||D.sinNombreDeben.length?`<div class="card"><div class="card-h"><h2>Por cobrar</h2><span class="chip warn" style="margin-left:8px">${cop(D.porCobrar)}</span><span class="grow"></span><span class="muted" style="font-size:13px">${nPend} factura${nPend===1?'':'s'} pendiente${nPend===1?'':'s'} · ${deudores.length+D.sinNombreDeben.length} cliente${deudores.length+D.sinNombreDeben.length===1?'':'s'} · de todas las fechas</span></div>
+    <p class="hint" style="margin:0 0 8px">Aquí está <b>todo</b> lo que te deben, sin importar el mes. Toca un cliente para ver sus facturas y registrar el abono.</p>
+    <div class="list">${deudores.map(c=>{const pv=c.ventas.filter(v=>saldoVenta(v)>0).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''));const dias=pv.length?Math.floor((Date.now()-new Date(pv[0].fecha+'T12:00').getTime())/864e5):0;return `<button class="li" data-act="ver-cliente" data-n="${esc(c.nombre)}"><div style="min-width:0"><div class="t">${esc(c.nombre)}${dias>=30?` <span class="chip warn">hace ${dias} días</span>`:''}</div><div class="m">${c.tel?esc(c.tel)+' · ':''}${pv.map(v=>`#${v.factura} (${fmtF(v.fecha)}): ${cop(saldoVenta(v))}`).join(' · ')}</div></div><div class="r num warn">${cop(c.saldo)}</div></button>`}).join('')}
+    ${D.sinNombreDeben.map(v=>`<button class="li" data-act="ver-venta" data-id="${esc(v.id)}"><div style="min-width:0"><div class="t">Sin nombre · factura #${v.factura}</div><div class="m">${fmtF(v.fecha)} · ${esc((v.items||[]).map(i=>i.desc).join(', '))} · <span class="warn">se registró sin nombre</span></div></div><div class="r num warn">${cop(saldoVenta(v))}</div></button>`).join('')}</div></div>`:''}
   <div class="card">
     <div class="toolbar"><label class="sr" for="v-q">Buscar ventas</label><input id="v-q" type="search" data-vq value="${esc(S.ventasQ)}" placeholder="Buscar por cliente, cédula, factura o prenda (en todas las fechas)" autocomplete="off"></div>
     ${!list.length?`<div class="empty">${q?'No hay ventas que coincidan.':'No hay ventas en '+esc(perLabel())+'.'}</div>`:
