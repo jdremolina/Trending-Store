@@ -160,6 +160,8 @@ button.li:hover{background:var(--surface-2)}
 .promo-tab[aria-pressed="true"]{background:var(--gold);color:#111;border-style:solid}.promo-tab[aria-pressed="true"] span{background:#111;color:var(--gold)}
 .promo-chip{display:inline-block;background:var(--gold);color:#111;border-radius:6px;padding:0 6px;font-size:12px;font-weight:800;vertical-align:2px;font-family:var(--font-body)}
 .pcard.promo{border-color:rgba(212,158,44,.55)}
+.vend-box{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+.vend-box .vrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.vend-box .vrow .t{font-weight:600;font-size:14px}.vend-box .vrow .m{color:var(--muted);font-size:12.5px}
 .promo-box{border:1px dashed rgba(212,158,44,.5);border-radius:12px;padding:12px;background:rgba(212,158,44,.05)}
 .sec-tabs{display:flex;gap:8px;flex-wrap:wrap}
 .sec-tabs button{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);color:var(--muted);padding:9px 16px;border-radius:999px;font-weight:700;cursor:pointer;font-size:14.5px}
@@ -1237,6 +1239,14 @@ function itemModal(key){
     if(oc)oc.innerHTML=of>0&&of<precio?`<div><span>Le bajas</span><b class="gold">${cop(precio-of)} (${Math.round((1-of/precio)*100)}%)</b></div><div><span>Ganas con descuento</span><b class="${of-costo>=0?'good':'bad'}">${cop(of-costo)}</b></div><div><span>Margen con descuento</span><b>${pct((of-costo)/of)}</b></div>${of<costo?`<div><span class="bad">⚠️ Por debajo del costo</span><b class="bad">pierdes ${cop(costo-of)}</b></div>`:''}`:of>=precio&&of>0?`<div><span class="warn">El precio de oferta debe ser menor que el precio normal</span></div>`:`<div><span>Sin descuento</span><b class="muted">—</b></div>`;
     return costo;
   };
+  const ventasDe=()=>S.ventas.filter(v=>(v.items||[]).some(i=>i.loteId===it0.loteId&&i.itemId===it0.id)).sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''));
+  const pintarVend=()=>{const box=$('#im-vend',m.body);if(!box)return;
+    const it=(lote().items||[]).find(x=>x.id===it0.id)||it0;const prev=+it.prevVend||0;const vs=ventasDe();
+    if(!vs.length&&!prev){box.innerHTML='';return}
+    box.innerHTML=`<div class="vend-box"><div class="eyebrow" style="margin:0">Ventas de esta prenda</div>
+      ${vs.map(v=>{const li=v.items.find(i=>i.loteId===it0.loteId&&i.itemId===it0.id);const s=saldoVenta(v);return `<div class="vrow"><div style="flex:1;min-width:0"><div class="t">Factura #${v.factura} · ${fmtF(v.fecha)}</div><div class="m">${esc((v.cliente&&v.cliente.nombre)||'Cliente de mostrador')} · ${cop(li.precio*li.cant)}${li.cant>1?` (${li.cant} und.)`:''} · ${s>0?`<span class="warn">debe ${cop(s)}</span>`:'<span class="good">pagada</span>'}${v.items.length>1?` · la factura tiene ${v.items.length} prendas`:''}</div></div><button type="button" class="btn sm" data-a="ver-venta" data-id="${esc(v.id)}">Ver factura</button><button type="button" class="btn sm danger" data-a="borrar-venta" data-id="${esc(v.id)}">${ic(IC.trash)}Borrar venta</button></div>`}).join('')}
+      ${prev?`<div class="vrow"><div style="flex:1;min-width:0"><div class="t">${prev} vendida${prev>1?'s':''} antes de usar la app</div><div class="m">${it.prevCliente?'Cliente: '+esc(it.prevCliente)+' · ':''}Sin factura en la app</div></div><button type="button" class="btn sm" data-a="prev-undo">Volver a disponible</button></div>`:''}
+      ${vs.length?`<p class="hint" style="margin:0">Si borras la venta, la prenda vuelve a quedar disponible en el inventario.</p>`:''}</div>`};
   const draw=()=>{withFocus(m.body,()=>{const cur=D.byKey.get(key)||it0;m.body.innerHTML=`
     <div class="item-form">
       <div class="photo-col" style="display:flex;flex-direction:column;gap:8px">
@@ -1261,7 +1271,7 @@ function itemModal(key){
           <div class="fld"><label for="im-ofpct">o descuento %</label><div style="display:flex;gap:6px"><input id="im-ofpct" inputmode="decimal" placeholder="Ej: 20"><button type="button" class="btn sm" data-a="of-pct">Aplicar</button></div></div></div>
           <div class="calc-box" id="im-of-calc" style="margin-top:8px"></div>${st.oferta?`<button type="button" class="btn ghost sm" data-a="of-quitar" style="margin-top:6px">Quitar descuento</button>`:''}</div>
         <div class="calc-box" id="im-calc"></div>
-        ${(+it0.prevVend||0)?`<p class="hint">${it0.prevVend} vendida(s) antes de usar la app${it0.prevCliente?' a '+esc(it0.prevCliente):''}.</p>`:''}
+        <div id="im-vend"></div>
       </div>
     </div>
     ${dlMarcas()}
@@ -1271,7 +1281,7 @@ function itemModal(key){
       <span class="grow"></span>
       ${cur.stock>0?`<button class="btn" data-a="vender">Vender</button>`:''}
       <button class="btn primary" data-a="save" ${busy?'disabled':''}>${busy?'Guardando…':'Guardar'}</button>
-    </div>`});calc();pintarShare();setTimeout(prepShare,0)};
+    </div>`});calc();pintarVend();pintarShare();setTimeout(prepShare,0)};
   let sh={k:'',estado:'idle'},shT=0;
   const shareKey=()=>JSON.stringify([st.fotos,st.precio,st.oferta,st.marca,st.articulo,st.talla]);
   function pintarShare(){const el=$('#im-share',m.body);if(!el)return;const n=st.fotos.length;
@@ -1337,6 +1347,15 @@ function itemModal(key){
       if(await saveItem(true)){if(assets&&old&&!fotoEnUso(old,key))assets.delete(old).catch(()=>{})}else{st.fotos.splice(at,0,old);st.sel=at}
       draw()}
     if(act==='vender'){m.close();ventaModal([key])}
+    if(act==='ver-venta'){ventaDetalle(a.dataset.id);return}
+    if(act==='borrar-venta'){const v=S.ventas.find(x=>x.id===a.dataset.id);if(!v)return;
+      const otras=(v.items||[]).filter(i=>!(i.loteId===it0.loteId&&i.itemId===it0.id));
+      if(!(await confirmBox(`¿Borrar la factura #${v.factura}${v.cliente&&v.cliente.nombre?' de <b>'+esc(v.cliente.nombre)+'</b>':''}? ${otras.length?`<b>Ojo:</b> esa factura también tiene ${otras.length} prenda${otras.length>1?'s':''} más (${esc(otras.map(i=>i.desc).join(', '))}), que también vuelve${otras.length>1?'n':''} al inventario. `:'La prenda vuelve al inventario. '}Los abonos salen de la caja. Queda ${DIAS_PAPELERA} días en la papelera.`)))return;
+      if(!canWrite())return;const pid=await aPapelera('venta',structuredClone(v),`Factura #${v.factura} · ${(v.cliente&&v.cliente.nombre)||'Cliente de mostrador'}`);if(!pid)return;
+      if(await write(()=>db.collection('ventas').doc(v.id).delete()))toastAction('Venta borrada: la prenda volvió al inventario','Deshacer',()=>restaurar(pid));return}
+    if(act==='prev-undo'){if(!(await confirmBox(`¿Volver a poner disponible 1 unidad de <b>${esc(st.articulo)}</b>? Era una venta de antes de usar la app, sin factura.`,'Sí, poner disponible',false)))return;if(!canWrite())return;
+      const l=structuredClone(lote());const x=l.items.find(y=>y.id===it0.id);if(!x||!(+x.prevVend>0))return;x.prevVend=(+x.prevVend)-1;if(!x.prevVend)delete x.prevCliente;
+      finishLote(l);const{id,...data}=l;if(await write(()=>db.collection('lotes').doc(id).set(data)))toast('Listo: la prenda quedó disponible','good');return}
     if(act==='lote'){m.close();loteModal(it0.loteId)}
     if(act==='del'){
       if(!(await confirmBox(`¿Borrar <b>${esc(st.articulo)}</b> (${esc(st.talla)}) del lote? Quedará ${DIAS_PAPELERA} días en la papelera por si la necesitas.`)))return;
@@ -1349,7 +1368,7 @@ function itemModal(key){
       else await write(()=>db.collection('papelera').doc(pid).delete());
     }
   });
-  m.onData=()=>{if(!D.byKey.get(key)){m.close();return}calc()};
+  m.onData=()=>{if(!D.byKey.get(key)){m.close();return}calc();pintarVend();const b=$('[data-a="del"]',m.body);if(b){const c=D.byKey.get(key);b.disabled=!!c.vApp;if(!c.vApp)b.removeAttribute('title')}};
 }
 function fotoEnUso(id,exceptKey){return D.items.some(x=>x.key!==exceptKey&&(x.foto===id||(x.fotosExtra||[]).includes(id)))}
 function dlMarcas(){return `<datalist id="dl-marcas">${D.marcas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist><datalist id="dl-tallas">${TALLAS.concat(D.tallas.filter(t=>!TALLAS.includes(t))).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
